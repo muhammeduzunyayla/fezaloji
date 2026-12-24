@@ -142,7 +142,7 @@ let mode='live',sel='smart',res={},old=null,s0=0,busy=0,loading=false;
 let start=+(/^#t(\d{13})$/.exec(location.hash)||[])[1]||0;
 try{start=start||+localStorage.getItem('kt-start')||0}catch{}
 function keep(){try{localStorage.setItem('kt-start',start)}catch{}history.replaceState(null,'','#t'+start)}
-if(!start||start>Date.now())start=Date.now();keep();
+if(!start||start>Date.now())start=Date.UTC(2026,11,24,7);keep(); // adres yoksa ilk testin başlangıcı, her cihazda aynı
 async function get(q){let e;for(const h of HOSTS)try{const r=await fetch(h+'/api/v3/'+q);if(r.status===429||r.status===418){e=Error('Binance çok istek geldi dedi, birkaç dakika bekle');e.stop=1;break}if(!r.ok)throw Error(r.status);return await r.json()}catch(x){e=x}throw e}
 async function candles(sym,a,iv='1h'){const m=new Map();for(;;){const r=await get(`klines?symbol=${sym}USDT&interval=${iv}&startTime=${a}&limit=1000`);for(const x of r)m.set(+x[0],[+x[0],+x[1],+x[2],+x[3],+x[4],+x[7]]);if(r.length<1000)break;a=+r.at(-1)[0]+1}return[...m.values()]}
 const idb=(m,f)=>new Promise(ok=>{try{const q=indexedDB.open('kripto-test',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');q.onerror=()=>ok();q.onsuccess=()=>{try{const x=q.result.transaction('d',m),y=f(x.objectStore('d'));x.oncomplete=()=>{ok(y.result);q.result.close()};x.onerror=x.onabort=()=>ok()}catch{ok()}}}catch{ok()}});
