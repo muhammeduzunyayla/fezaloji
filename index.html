@@ -27,6 +27,11 @@ ol{margin:0;padding-left:22px}ol li{margin:6px 0}
 .log{list-style:none;margin:0;padding:0}.log li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:12px 0;border-top:1px solid var(--line)}.log li:first-child{border:0}.log small{grid-column:1/3;color:var(--soft);font-size:14px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:'Aç';margin-left:auto;color:var(--soft);font-weight:400}details[open] summary::after{content:'Kapat'}details p{margin:10px 0;max-width:66ch}
 .ghost{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:12px;margin-top:8px}
+.bar{height:8px;border-radius:4px;background:var(--line);margin:12px 0 14px;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.top h3{margin:0}
+.chk{list-style:none;margin:0;padding:0}.chk li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;padding:7px 0}.chk b{font-weight:700}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin-bottom:14px}.duo div>span:first-child{display:block;font-size:26px;font-weight:700;line-height:1.3}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-top:16px}.info .card{margin:0}.info b{display:block;font-size:34px;line-height:1.1;margin-bottom:8px}.info p{margin-top:4px}
 [hidden]{display:none!important}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style></head><body><main>
 <header><h1>Fezaloji</h1><div class="tabs"><button id="live">Yarış</button><button id="past">Son 30 gün</button></div></header>
@@ -34,9 +39,16 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <p id="msg" class="soft" role="status">Fiyatlar yükleniyor…</p>
 <div id="body" hidden>
 <div class="card plot" id="race"></div>
+<div class="card" id="goal"></div>
 <div class="card" id="list" style="padding-block:6px"></div>
 <section id="report"><h2>Strateji raporu</h2><p class="soft">Birini seç, nasıl çalıştığını ve ne yaptığını gör.</p>
 <div class="chips" id="chips"></div><div id="rep"></div></section>
+<section><h2>Parayı nasıl koruyoruz</h2><p class="soft">Hedefsiz ve sınırsız oyuna girilmez. Kurallarımız bunlar.</p><div class="info">
+<div class="card"><b>%50</b><h3>Kâr kasası</h3><p class="soft">Satıştan sonra oyundaki para 11.000’i geçtiyse, 10.000’in üstündeki kârın yarısı kasaya gider. Kasadaki para bir daha işleme girmez.</p></div>
+<div class="card"><b>8.000</b><h3>Zarar freni</h3><p class="soft">Kasa ve oyundaki para toplamı 8.000’e inerse strateji durur. Saat başlarında bakılır, ani düşüşte biraz altında durabilir.</p></div>
+<div class="card"><b>30 gün</b><h3>Hedef</h3><p class="soft">Bitcoin’i ve Rastgele coin’i geçmek, zirvesinden %25’ten fazla düşmemek. Erken gelen büyük kâr hedefe ulaşıldığını göstermez.</p></div>
+<div class="card"><b>%0,5</b><h3>Her geçişin bedeli</h3><p class="soft">Bir coinden diğerine geçmenin yaklaşık masrafı. 100 geçiş, fiyatlar hiç değişmese bile paranın yaklaşık %40’ını götürür.</p></div>
+</div><p class="soft" style="margin-top:14px">Kasa kötü bir stratejiyi iyiye çevirmez, yalnızca kazanılmış kârın bir kısmını korur. Strateji çok iyi giderse kasalı hali daha az kazandırır.</p></section>
 <details class="card" id="old" hidden style="margin-top:56px"><summary>İlk test ve 10x deneyi</summary><p class="soft" id="oldt"></p><div id="oldl"></div></details>
 </div>
 <details class="card"><summary>Kurallar ve notlar</summary>
@@ -80,11 +92,11 @@ const SIX=['smart','stop','av','fast','btc','rnd'],FIRST=['btc','av','dip','rnd'
 function book(S){const k=S.lev?FUT:SPOT,o={cash:START,p:null,dead:false,eq:[],log:[],n:0,win:0,cost:0,hi:START,lo:START,dd:0,cool:{},smart:S.smart};
   o.val=x=>!o.p?o.cash:S.lev?Math.max(0,o.cash+o.p.size*(x/o.p.e-1)):o.p.size*x;
   o.buy=(t,c,x,why)=>{const base=o.cash,e=x*(1+k.slip);let size;if(S.lev){size=base*k.lev;o.cash-=size*k.fee;o.cost+=size*(k.fee+k.slip)}else{size=base*(1-k.fee)/e;o.cost+=base-size*x}o.p={k:c,t,e,size,base,last:x,peak:x,liq:S.lev?e*(1-k.liq):0};o.log.push({t,k:c,x:e,why})};
-  o.sell=(t,x,why)=>{const p=o.p,px=x*(1-k.slip),b=o.val(x);o.cash=S.lev?Math.max(0,o.val(px)-p.size*px/p.e*k.fee):p.size*px*(1-k.fee);o.cost+=b-o.cash;const r=o.cash/p.base-1;o.n++;if(r>0)o.win++;o.log.push({t,k:p.k,x:px,r,why});o.p=null};
-  o.bust=t=>{const p=o.p;o.log.push({t,k:p.k,x:p.liq,r:-1,why:'Likidasyon, para bitti'});o.n++;o.p=null;o.cash=0;o.dead=true;o.see(0,0)};
+  o.sell=(t,x,why)=>{const p=o.p,px=x*(1-k.slip),b=o.val(x);o.cash=S.lev?Math.max(0,o.val(px)-p.size*px/p.e*k.fee):p.size*px*(1-k.fee);o.cost+=b-o.cash;const r=o.cash/p.base-1;o.n++;if(r>0)o.win++;o.log.push({t,k:p.k,x:px,r,why,v:o.cash});o.p=null};
+  o.bust=t=>{const p=o.p;o.log.push({t,k:p.k,x:p.liq,r:-1,why:'Likidasyon, para bitti',v:0});o.n++;o.p=null;o.cash=0;o.dead=true;o.see(0,0)};
   o.see=(h,l)=>{o.dd=Math.max(o.dd,1-l/o.hi);o.hi=Math.max(o.hi,h);o.lo=Math.min(o.lo,l)};
   o.go=(t,L,open,f)=>{const [w,why,out]=f(L,o.p,t,o);if(o.p&&w===o.p.k)return;if(o.p)o.sell(t,open(o.p.k),out||'Yenisine geçti');if(o.cash<1){o.dead=true;return}const x=w&&open(w);if(x)o.buy(t,w,x,why)};
-  o.end=t=>{const v=o.p?o.val(o.p.last):o.cash;o.see(v,v);o.eq.push({t,v})};
+  o.end=t=>{const v=o.p?o.val(o.p.last):o.cash;o.see(v,v);o.eq.push({t,v,d:o.dd})};
   return o}
 // x={D,s,hour,now,scans:Map,bars(coin,saat)}. 5 dakikalık veri eksikse {need} döner.
 function sim(S,x){const o=book(S);
@@ -109,6 +121,18 @@ function simFast(S,x,F){const o=book(S),g=(k,t)=>F[k]&&F[k].a[(t-F[k].t0)/Q];
       o.go(t,L,open,S.f);if(o.p){const b=g(o.p.k,t);o.p.last=b[3];o.see(o.val(b[1]),o.val(b[2]))}}
     o.end(Math.min(t+Q,x.now))}
   return o}
+// Kasa ve fren: aynı işlemler, farklı para yönetimi.
+// Satıştan sonra oyundaki para SAFE_AT'i geçerse kârın yarısı kasaya gider. Toplam BRAKE'e inerse durur.
+const SAFE_AT=11000,SAFE=.5,BRAKE=8000,GOAL=30*24*H,GOAL_DD=.25;
+function vault(r,step=H){let m=1,box=0,stop=0,i=0,hi=START,dd=0,moves=0;const eq=[],S=r.log.filter(l=>l.r!=null);
+  for(const e of r.eq){
+    for(;!stop&&i<S.length&&S[i].t<e.t;i++){const c=S[i].v,a=m*c;if(a>SAFE_AT){const x=(a-START)*SAFE;box+=x;m=(a-x)/c;moves++}}
+    let v=stop||box+m*e.v;
+    if(!stop&&e.t%step===0&&v<=BRAKE)v=stop=box+m*e.v*(r.p||S[i]?.t===e.t?.9975:1),i=S.length,eq.stopT=e.t;
+    hi=Math.max(hi,v);dd=Math.max(dd,1-v/hi);eq.push({t:e.t,v})}
+  const v=eq.length?eq.at(-1).v:START;return{eq,v,box,play:stop?0:v-box,stop:eq.stopT||0,moves,dd}}
+// Hedef: s'den 30 gün sonra Bitcoin'i ve rastgeleyi geçmek, zirveden %25'ten fazla düşmemek
+function goal(res,k,s){const f=q=>{const a=res[q].eq.filter(e=>e.t<=s+GOAL);return a.at(-1)||{v:START,d:0}},a=f(k);return[a.v>f('btc').v,a.v>f('rnd').v,a.d<=GOAL_DD,a.d]}
 </script>
 <script>{
 const $=i=>document.getElementById(i),dt=t=>new Date(t).toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),hm=t=>new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
@@ -163,33 +187,37 @@ async function load(){const id=busy+1;loading=true;for(const[i,m]of[['live','liv
   try{await load1()}catch(e){if(id===busy){say(`Fiyatlar alınamadı (${e.message||e}). ${$('body').dataset.ok?'Aşağıdaki sonuçlar eski olabilir. ':''}Bir dakika sonra yeniden denenecek.`);$('msg').classList.add('down')}}finally{if(id===busy)loading=false}}
 const ret=r=>r.eq.length?r.eq.at(-1).v/START-1:0,val=r=>r.eq.length?r.eq.at(-1).v:START;
 // çizgi grafiği: parmakla ya da fareyle gezince değerleri gösterir
-function plot(el,keys,h,main,marks,aria){const W=el.clientWidth-36,sr=keys.map(k=>({k,col:`var(${S[k].c})`,e:[{t:s0,v:START},...res[k].eq]})),vs=sr.flatMap(z=>z.e.map(e=>e.v));let lo=Math.min(...vs),hi=Math.max(...vs);const pad=Math.max((hi-lo)*.1,40);lo=Math.max(0,lo-pad);hi+=pad;
+function plot(el,keys,h,main,marks,aria,extra){const W=el.clientWidth-36,sr=keys.map(k=>({k,col:`var(${S[k].c})`,n:S[k].n,e:[{t:s0,v:START},...res[k].eq]}));if(extra)sr.push({k:'_',col:'var(--ink)',n:'Kasalı',dash:1,e:[{t:s0,v:START},...extra]});const vs=sr.flatMap(z=>z.e.map(e=>e.v));let lo=Math.min(...vs),hi=Math.max(...vs);const pad=Math.max((hi-lo)*.1,40);lo=Math.max(0,lo-pad);hi+=pad;
   const t1=Math.max(s0+H,...sr.map(z=>z.e.at(-1).t)),R=58,X=t=>(t-s0)/(t1-s0)*(W-R),Y=v=>8+(hi-v)/(hi-lo)*(h-34),raw=(hi-lo)/3,mag=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(z=>z*mag).find(z=>z>=raw);
   let g='';for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)g+=`<line x1="0" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W}" y="${Y(v)+4}" text-anchor="end">${tr(v)}</text>`;
   const ord=[...sr].sort((a,b)=>(a.k===main)-(b.k===main));
-  el.innerHTML=`<svg height="${h}" viewBox="0 0 ${W} ${h}" role="img" aria-label="${aria}">${g}<line x1="0" x2="${W-R}" y1="${Y(START)}" y2="${Y(START)}" stroke="var(--soft)" stroke-dasharray="3 4"/>${ord.map(z=>`<polyline fill="none" stroke="${z.col}" stroke-linejoin="round" stroke-width="${z.k===main?3:2}" opacity="${z.k===main||keys.length<2?1:.55}" points="${z.e.map(e=>X(e.t).toFixed(1)+','+Y(e.v).toFixed(1)).join(' ')}"/>`).join('')}${marks?res[main].log.slice(-60).map(l=>{const e=sr[0].e,a=l.r==null,v=[...e].reverse().find(z=>z.t<=l.t)?.v??START;return`<circle cx="${X(l.t)}" cy="${Y(v)}" r="4.5" fill="${a?'var(--card)':l.r>0?'var(--up)':'var(--down)'}" stroke="${a?`var(${S[main].c})`:'var(--card)'}" stroke-width="2"/>`}).join(''):''}<line class="x" y1="0" y2="${h-26}" stroke="var(--soft)" visibility="hidden"/><text x="0" y="${h-4}">${dt(s0)}</text><text x="${W-R}" y="${h-4}" text-anchor="end">${dt(t1)}</text></svg><div class="tip" hidden></div>`;
+  el.innerHTML=`<svg height="${h}" viewBox="0 0 ${W} ${h}" role="img" aria-label="${aria}">${g}<line x1="0" x2="${W-R}" y1="${Y(START)}" y2="${Y(START)}" stroke="var(--soft)" stroke-dasharray="3 4"/>${ord.map(z=>`<polyline fill="none" stroke="${z.col}" stroke-linejoin="round"${z.dash?' stroke-dasharray="6 5"':''} stroke-width="${z.k===main?3:2}" opacity="${z.k===main||z.dash?1:.55}" points="${z.e.map(e=>X(e.t).toFixed(1)+','+Y(e.v).toFixed(1)).join(' ')}"/>`).join('')}${marks?res[main].log.slice(-60).map(l=>{const e=sr[0].e,a=l.r==null,v=[...e].reverse().find(z=>z.t<=l.t)?.v??START;return`<circle cx="${X(l.t)}" cy="${Y(v)}" r="4.5" fill="${a?'var(--card)':l.r>0?'var(--up)':'var(--down)'}" stroke="${a?`var(${S[main].c})`:'var(--card)'}" stroke-width="2"/>`}).join(''):''}<line class="x" y1="0" y2="${h-26}" stroke="var(--soft)" visibility="hidden"/><text x="0" y="${h-4}">${dt(s0)}</text><text x="${W-R}" y="${h-4}" text-anchor="end">${dt(t1)}</text></svg><div class="tip" hidden></div>`;
   const svg=el.firstChild,tip=el.lastChild,ln=svg.querySelector('.x'),off=()=>{tip.hidden=true;ln.setAttribute('visibility','hidden')};
   svg.onpointermove=ev=>{const mx=Math.max(0,Math.min(W-R,ev.clientX-svg.getBoundingClientRect().left)),t=s0+mx/(W-R)*(t1-s0);ln.setAttribute('x1',mx);ln.setAttribute('x2',mx);ln.setAttribute('visibility','visible');
-    tip.innerHTML=dt(t)+sr.map(z=>[z.k,z.e.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a).v]).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<br><span style="color:var(${S[k].c})">●</span> ${S[k].n} ${tr(v)}`).join('');tip.hidden=false;tip.style.left=Math.max(4,Math.min(el.clientWidth-tip.offsetWidth-4,mx+18-tip.offsetWidth/2))+'px'};
+    tip.innerHTML=dt(t)+sr.map(z=>[z,z.e.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a).v]).sort((a,b)=>b[1]-a[1]).map(([z,v])=>`<br><span style="color:${z.dash?'inherit':z.col}">${z.dash?'┅':'●'}</span> ${z.n} ${tr(v)}`).join('');tip.hidden=false;tip.style.left=Math.max(4,Math.min(el.clientWidth-tip.offsetWidth-4,mx+18-tip.offsetWidth/2))+'px'};
   svg.onpointerleave=svg.onpointercancel=off}
 const now$=r=>r.dead?'Battı':r.p?`${r.p.k} tutuyor`:'Nakitte',cnt=r=>r.n?`${r.n} satış`:'satış yok';
-let last=0;
-function draw(now=last){last=now;const ks=SIX.filter(k=>res[k]).sort((a,b)=>val(res[b])-val(res[a]));if(!ks.length)return;if(!res[sel])sel='smart';const a=ks[0],began=now>=s0;
+let last=0,V={};
+function draw(now=last){last=now;const ks=SIX.filter(k=>res[k]).sort((a,b)=>val(res[b])-val(res[a]));if(!ks.length)return;if(!res[sel])sel='smart';const a=ks[0],began=now>=s0;V=Object.fromEntries(ks.map(k=>[k,vault(res[k],S[k].fast?Q:H)]));
+  const day=Math.min(30,Math.floor((now-s0)/864e5)+1),fin=now>=s0+GOAL-H||mode!=='live',good=ks.filter(k=>k!=='btc'&&k!=='rnd'&&goal(res,k,s0).slice(0,3).every(Boolean));
+  $('goal').hidden=!began;$('goal').innerHTML=`<div class="top"><h3>30 günlük hedef</h3><span class="soft">${fin?'Tamamlandı':`${day}. gün`}</span></div><div class="bar"><i style="width:${fin?100:Math.max(1,(now-s0)/GOAL*100)}%"></i></div><p>${good.length?`${fin?'Hedefi tutturan':'Şu an şartları karşılayan'}: <strong>${good.map(k=>S[k].n).join(', ')}</strong>`:`<strong>${fin?'Hiçbir avcı hedefi tutturamadı.':'Şu an şartları karşılayan avcı yok.'}</strong>`}</p><p class="soft">Bitcoin’i geç, Rastgele coin’i geç, zirveden %25’ten fazla düşme.${fin?'':' Sonuç 30. günün sonunda belli olur.'}</p>`;
   $('hero').innerHTML=began?`<span class="soft">Şu an önde: ${S[a].n}</span><b>${P(ret(res[a]))}</b><span class="soft">${a==='btc'?'Hiçbir avcı Bitcoin’i geçemiyor.':`Bitcoin alıp bekleseydin ${pc(ret(res.btc))}`}</span>`:`<span class="soft">Yarış birazdan başlıyor</span><b>${hm(s0)}</b><span class="soft">Altı strateji de 10.000 USDT ile başlayacak.</span>`;
   $('race').hidden=!began;if(began)plot($('race'),ks,250,sel,false,'Stratejilerin bakiye grafiği');
-  $('list').innerHTML=ks.map(k=>{const r=res[k];return`<button class="r" data-k="${k}"><i style="background:var(${S[k].c})"></i><span><strong>${S[k].n}</strong><span class="soft">${now$(r)}, ${cnt(r)}</span></span><span class="v">${P(ret(r))}<small>${tr(val(r))}</small></span></button>`}).join('');
+  $('list').innerHTML=ks.map(k=>{const r=res[k];return`<button class="r" data-k="${k}"><i style="background:var(${S[k].c})"></i><span><strong>${S[k].n}</strong><span class="soft">${now$(r)}, ${cnt(r)}</span></span><span class="v">${P(ret(r))}<small>${tr(val(r))}</small>${Math.abs(V[k].v-val(r))<1?"":`<small>kasalı ${tr(V[k].v)}</small>`}</span></button>`}).join('');
   $('chips').innerHTML=SIX.filter(k=>res[k]).map(k=>`<button data-k="${k}" aria-pressed="${k===sel}"><i style="background:var(${S[k].c})"></i>${S[k].n}</button>`).join('');
   rep(now,began);
   $('old').hidden=!old;if(old){$('oldt').textContent=`${dt(Math.ceil(start/H)*H)} başlangıçlı ilk test, eski kurallarıyla sürüyor.`;
     $('oldl').innerHTML=Object.keys(old).map(k=>{const r=old[k],p=r.p;return`<div class="r"><i style="background:var(${S[k].c})"></i><span><strong>${S[k].n}</strong><span class="soft">${now$(r)}, ${cnt(r)}${k==='x10'?`. En yüksek ${tr(r.hi)}, en düşük ${tr(r.lo)}${p?`. Alış ${px$(p.e)}, batma fiyatı ${px$(p.liq)}`:''}`:''}</span></span><span class="v">${P(ret(r))}<small>${tr(val(r))}</small></span></div>`}).join('')}}
-function rep(now,began){const r=res[sel],q=S[sel],p=r.p,f=(a,b)=>`<div><dt>${a}</dt><dd>${b}</dd></div>`,step=q.fast?Q:H,w=r.log.filter(l=>l.r!=null),avg=a=>a.length?pc(a.reduce((x,l)=>x+l.r,0)/a.length):'yok',W=w.filter(l=>l.r>0),Z=w.filter(l=>l.r<=0),dur=t=>{const m=Math.round((now-t)/6e4),d=Math.floor(m/1440);return d?`${d} gün ${Math.floor(m%1440/60)} sa`:m>59?`${Math.floor(m/60)} sa ${m%60} dk`:m+' dk'};
+function rep(now,began){const r=res[sel],q=S[sel],z=V[sel],p=r.p,f=(a,b)=>`<div><dt>${a}</dt><dd>${b}</dd></div>`,step=q.fast?Q:H,w=r.log.filter(l=>l.r!=null),avg=a=>a.length?pc(a.reduce((x,l)=>x+l.r,0)/a.length):'yok',W=w.filter(l=>l.r>0),Z=w.filter(l=>l.r<=0),dur=t=>{const m=Math.round((now-t)/6e4),d=Math.floor(m/1440);return d?`${d} gün ${Math.floor(m%1440/60)} sa`:m>59?`${Math.floor(m/60)} sa ${m%60} dk`:m+' dk'};
   const state=r.dead?f('Durum','Battı'):p?f('Elindeki coin',p.k)+f('Alış fiyatı',px$(p.e))+f('Şimdiki fiyat',px$(p.last))+f('Bu işlemde',P(r.val(p.last)/p.base-1))+f('Ne zamandır',dur(p.t))+(q.stop?f('Satış fiyatı',px$(p.peak*(1-STOP))):''):f('Durum','Nakitte bekliyor');
   $('rep').innerHTML=`<div class="card"><h3>Nasıl çalışıyor</h3><ol>${q.how.map(h=>`<li>${h}</li>`).join('')}</ol></div>
 <div class="card"><h3>Şu an</h3><dl class="facts">${state}${sel==='btc'||r.dead?'':f('Sıradaki karar',hm(began?(Math.floor(now/step)+1)*step:s0))}</dl></div>
-<div class="card" ${began?'':'hidden'}><h3>Bakiye ve işlemler</h3><div class="plot" id="one" style="margin:0 -18px;padding:0 18px"></div><p class="soft">İçi boş nokta alış. Yeşil kârlı, kırmızı zararlı satış.</p></div>
+${began&&sel!=='btc'&&sel!=='rnd'?`<div class="card"><h3>Hedefe göre durumu</h3><ul class="chk">${(([a,b,c,d])=>[[a,'Bitcoin’i geçiyor','Bitcoin’in gerisinde',`BTC ${pc(ret(res.btc))}`],[b,'Rastgele coin’i geçiyor','Rastgele coin’in gerisinde',`Rastgele ${pc(ret(res.rnd))}`],[c,'Düşüş sınırın içinde','Düşüş sınırı aşıldı',`%${tr(d*100,1)} / %25`]])(goal(res,sel,s0)).map(([y,g,h,n])=>`<li><b class="${y?'up':'down'}">${y?'✓':'✕'}</b><span>${y?g:h}</span><span class="soft">${n}</span></li>`).join('')}</ul></div>`:''}
+<div class="card" ${began?'':'hidden'}><h3>Kasalı ve kasasız</h3><div class="duo"><div class="soft">Kasasız<span style="color:var(--ink)">${tr(val(r))}</span>${P(ret(r))}</div><div class="soft">Kasalı<span style="color:var(--ink)">${tr(z.v)}</span>${P(z.v/START-1)}</div></div><dl class="facts">${f('Kasada',tr(z.box))+f('Oyunda',tr(z.play))+f('Fren',z.stop?`Durdu, ${dt(z.stop)}`:'Devrede değil')}</dl></div>
+<div class="card" ${began?'':'hidden'}><h3>Bakiye ve işlemler</h3><div class="plot" id="one" style="margin:0 -18px;padding:0 18px"></div><p class="soft">Düz çizgi kasasız, kesikli çizgi kasalı bakiye. İçi boş nokta alış. Yeşil kârlı, kırmızı zararlı satış.</p></div>
 <div class="card"><h3>Karne</h3><dl class="facts">${f('Bakiye',tr(val(r)))+f('Kârlı satış',r.n?`${r.win} / ${r.n}`:'satış yok')+f('Ortalama kazanç',avg(W))+f('Ortalama kayıp',avg(Z))+f('Ödenen masraf',tr(r.cost))+f('En yüksek bakiye',tr(r.hi))+f('En düşük bakiye',tr(r.lo))+f('En büyük düşüş','%'+tr(r.dd*100,1))}</dl></div>
 <div class="card"><h3>Son işlemler</h3><ul class="log">${r.log.slice(-12).reverse().map(l=>`<li><span>${l.k} ${l.r==null?'aldı':'sattı'}, ${px$(l.x)}</span><span>${l.r==null?'':P(l.r)}</span><small>${dt(l.t)}${l.why?'. '+l.why:''}</small></li>`).join('')||'<li>Henüz işlem yok.</li>'}</ul></div>`;
-  if(began)plot($('one'),[sel],190,sel,true,S[sel].n+' bakiyesi ve işlemleri')}
+  if(began)plot($('one'),[sel],190,sel,true,S[sel].n+' bakiyesi ve işlemleri',z.eq)}
 $('list').onclick=e=>{const b=e.target.closest('.r');if(b){sel=b.dataset.k;draw();$('report').scrollIntoView()}};
 $('chips').onclick=e=>{const b=e.target.closest('button');if(b){sel=b.dataset.k;draw();$('chips').querySelector(`[data-k="${sel}"]`).focus({preventScroll:true})}};
 const go=m=>{mode=m;res={};$('body').hidden=true;delete $('body').dataset.ok;$('hero').innerHTML='';say('Fiyatlar yükleniyor…');load()};
