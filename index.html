@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fezaloji</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--line:light-dark(#a9cbd7,#24505f);--hot:light-dark(#c4005a,#ff5c9d);--card:light-dark(#fff,#0d3140)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.1;margin:0 0 6px}h2{font-size:20px;margin:28px 0 8px}p{margin:6px 0;max-width:68ch}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:8px;background:transparent;color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+svg{width:100%;height:260px;display:block}
+.s{display:grid;grid-template-columns:14px 1fr auto;gap:2px 10px;align-items:center;width:100%;text-align:left;padding:12px;margin:8px 0;border:1px solid var(--line);background:var(--card);height:auto}
+.s i{width:14px;height:14px;border-radius:50%}.s b:last-of-type{font-size:19px;font-variant-numeric:tabular-nums}
+.s small{grid-column:2/4;font-size:14px}.s[aria-pressed=true]{background:var(--card);color:var(--ink);border:2px solid var(--hot)}
+#log{padding:0;list-style:none}#log li{padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#msg{font-weight:600}.bad{color:var(--hot)}
+</style></head><body><main>
+<h1>Fezaloji</h1>
+<p>Sanal parayla kripto testi. Her strateji 10.000 sanal USDT ile başlar. Fiyatlar gerçek, para değil.</p>
+<div class="row"><button id="live">Canlı test</button><button id="past">Son 90 gün</button>
+<select id="coin" aria-label="Coin"><option value="ALL">Tüm coinler</option><option>BTC</option><option>ETH</option><option>SOL</option></select></div>
+<p id="msg" role="status">Fiyatlar yükleniyor…</p>
+<svg id="chart" role="img" aria-label="Stratejilerin bakiye grafiği"></svg>
+<div id="list"></div>
+<h2 id="logt">İşlemler</h2><ul id="log"></ul>
+<h2>Kurallar</h2>
+<p><b>Tüm coinler:</b> Bot her saat Binance'teki USDT çiftlerini tarar, son 24 saatte en az 1 milyon USDT işlem görenler arasından seçer ve tüm parasını tek coine koyar. Coin değiştirirken hem satış hem alış maliyeti öder. Küçük coinlerde kayma daha büyük olduğu için burada %0,15 alınır, kaldıraçlıda %0,10. Listeden kaldırılmış coinler veride yoktur, bu da geçmiş sonuçları olduğundan iyi gösterebilir. 10x stratejisi her coinde vadeli işlem varmış gibi davranır.</p>
+<p>İlk açılış yüzlerce coinin verisini indirir. Wi-Fi'da açman iyi olur, sonraki açılışlarda yalnızca yeni saatler iner.</p>
+<p><b>Tek coin:</b> Bot saatlik mumlarla karar verir ve işlemi bir sonraki mumun açılışında yapar. Spot işlemlerde %0,10 komisyon ve %0,05 fiyat kayması, kaldıraçlıda pozisyon büyüklüğü üzerinden %0,05 ve %0,02 düşülür. Fonlama ücreti hesaba katılmaz, yani kaldıraçlı sonuç gerçekte biraz farklı olur.</p>
+<p>Sayfanın açık kalması gerekmez. Her açılışta başlangıçtan bugüne kadarki mumlar yeniden işlenir. Başlangıç zamanı adres satırındadır, bu yüzden sayfayı bu adresle yer imlerine ekle.</p>
+<p>Geçmişte iyi görünen bir strateji gelecekte kazandırmayabilir. Bu bir deneydir, yatırım tavsiyesi değildir.</p>
+<div class="row"><button id="reset">Canlı testi sıfırla</button></div>
+</main>
+<script id="engine">
+const H=3600e3,START=10000,WARM=60;
+const SPOT={fee:.001,slip:.0005},FUT={fee:.0005,slip:.0002,lev:20,liq:.045};
+const sma=(c,i,n)=>{let s=0;for(let k=i-n+1;k<=i;k++)s+=c[k].c;return s/n};
+function rsi(c,i,n=14){let u=0,d=0;for(let k=i-n+1;k<=i;k++){const x=c[k].c-c[k-1].c;x>0?u+=x:d-=x}return u+d?100*u/(u+d):50}
+function rnd(t){let x=Math.imul((t/H)|0,2654435761)>>>0;x^=x>>>15;x=Math.imul(x,2246822519)>>>0;x^=x>>>13;x=Math.imul(x,3266489917)>>>0;return((x^x>>>16)>>>0)/2**32}
+// karar(c,i,poz): i. mum KAPANDIKTAN sonra istenen pozisyon (1 al, 0 nakit, -1 açığa sat)
+const STRATS=[
+{n:'Al ve bekle',d:'İlk saatte alır, hiç satmaz. Diğerlerinin geçmesi gereken çizgi.',col:'#2f7fd0',f:()=>1},
+{n:'Trend takibi',d:'20 saatlik ortalama 50 saatliğin üstündeyse alır, altına inince satar.',col:'#12936b',f:(c,i)=>sma(c,i,20)>sma(c,i,50)?1:0},
+{n:'Düşüşte al',d:'RSI 30 altına inince alır, 55 üstüne çıkınca satar.',col:'#c77700',f:(c,i,p)=>{const r=rsi(c,i);return p?(r>55?0:1):(r<30?1:0)}},
+{n:'Yazı tura',d:'Rastgele alıp satar. Bunu geçemeyen strateji şanstan iyi değildir.',col:'#7f8c93',f:(c,i,p)=>rnd(c[i].t)<1/24?(p?0:1):p},
+{n:'20x kaldıraç',d:'Tüm parayla 20x, yükselişe ya da düşüşe oynar. “5 katına çıkardım” iddialarının tarzı.',col:'#e0246f',lev:1,f:(c,i)=>sma(c,i,8)>sma(c,i,21)?1:-1}];
+function run(c,from,s){
+  const k=s.lev?FUT:SPOT;let cash=START,pos=0,entry=0,size=0,base=0,dead=false,peak=START,dd=0,win=0,n=0;const eq=[],log=[];
+  const val=p=>!pos?cash:s.lev?Math.max(0,cash+size*(p/entry-1)*pos):size*p;
+  const note=(t,a,p,r)=>log.push({t,a,p,r});
+  const close=(t,p)=>{const px=p*(1-pos*k.slip);cash=s.lev?Math.max(0,val(px)-size*px/entry*k.fee):size*px*(1-k.fee);const r=cash/base-1;n++;if(r>0)win++;note(t,'Kapattı',px,r);pos=0};
+  const open=(t,p,d)=>{base=cash;entry=p*(1+d*k.slip);if(s.lev){size=cash*k.lev;cash-=size*k.fee}else size=cash*(1-k.fee)/entry;pos=d;note(t,d>0?'Aldı':'Açığa sattı',entry)};
+  for(let i=from;i<c.length;i++){const b=c[i];
+    if(!dead){const w=s.f(c,i-1,pos);if(w!==pos){if(pos)close(b.t,b.o);if(cash<1)dead=true;else if(w)open(b.t,b.o,w)}
+      if(pos&&s.lev&&(pos>0?b.l<=entry*(1-k.liq):b.h>=entry*(1+k.liq))){note(b.t,'Likidasyon, para bitti',entry*(1-pos*k.liq),-1);n++;pos=0;cash=0;dead=true}}
+    const v=val(b.c);eq.push({t:b.t,v});peak=Math.max(peak,v);dd=Math.max(dd,1-v/peak)}
+  return{eq,log,v:eq.length?eq.at(-1).v:START,dd,n,win,pos,dead}}
+
+// ---- Tüm coinler ----
+const MINVOL=1e6,WARMALL=26,MS={fee:.001,slip:.0015},MF={fee:.0005,slip:.001,lev:10,liq:.09};
+// D[sym]={t0,a:[[o,h,l,c,hacim]|undefined,...]} saat sırasıyla
+const at=(d,t)=>d.a[(t-d.t0)/H];
+// t saatinde AÇILAN mum için aday listesi: yalnızca daha önce kapanmış mumlara bakar
+function scan(D,t){const out=[];for(const k in D){const d=D[k],j=(t-d.t0)/H;if(j<25)continue;let q=0,ok=true;for(let i=j-24;i<j;i++){const x=d.a[i];if(!x){ok=false;break}q+=x[4]}
+  if(!ok||q<MINVOL||!d.a[j]||!d.a[j-25])continue;const c=d.a[j-1][3];out.push({k,up:c/d.a[j-5][3]-1,day:c/d.a[j-25][3]-1})}return out.sort((a,b)=>b.up-a.up)}
+const hunt=(L,p)=>{if(p&&L.slice(0,5).some(x=>x.k===p.k&&x.up>0))return p.k;return L[0]&&L[0].up>.02?L[0].k:null};
+const MULTI=[
+{n:'BTC al ve bekle',d:'Bitcoin alır, hiç satmaz. Diğerlerinin geçmesi gereken çizgi.',col:'#2f7fd0',f:()=>'BTC'},
+{n:'Coin avcısı',d:'Son 4 saatte en çok yükselen coine atlar. Coin ilk 5’ten düşünce yenisine geçer.',col:'#12936b',f:hunt},
+{n:'Dip avcısı',d:'Son 24 saatte en çok düşen coini alır, 12 saat tutar, sonra yenisine geçer.',col:'#c77700',f:(L,p,t)=>p&&t-p.t<12*H?p.k:L.length?L.reduce((a,b)=>b.day<a.day?b:a).k:null},
+{n:'Rastgele coin',d:'Ortalama 6 saatte bir rastgele bir coine geçer. Bunu geçemeyen avcı şanstan iyi değildir.',col:'#7f8c93',f:(L,p,t)=>p&&rnd(t)>1/6?p.k:L.length?L[Math.floor(rnd(t+99991*H)*L.length)].k:null},
+{n:'Coin avcısı 10x',d:'Aynı avcı, tüm parayla 10x kaldıraçlı. “5 saatte 5 kat” iddialarının tarzı.',col:'#e0246f',lev:1,f:hunt}];
+function runAll(D,s,end,scans,S){
+  const k=S.lev?MF:MS;let cash=START,p=null,dead=false,peak=START,dd=0,win=0,n=0;const eq=[],log=[];
+  const val=x=>!p?cash:S.lev?Math.max(0,cash+p.size*(x/p.e-1)):p.size*x;
+  const close=(t,x)=>{const px=x*(1-k.slip);cash=S.lev?Math.max(0,val(px)-p.size*px/p.e*k.fee):p.size*px*(1-k.fee);const r=cash/p.base-1;n++;if(r>0)win++;log.push({t,a:p.k+' sattı',p:px,r});p=null};
+  for(let t=s,i=0;t<=end;t+=H,i++){
+    if(!dead){let w=S.f(scans[i],p,t);const have=p&&at(D[p.k],t);
+      if(p&&!have){close(t,p.last);w=null}
+      else if(!p||w!==p.k){if(p)close(t,have[0]);if(cash<1)dead=true;else{const b=w&&D[w]&&at(D[w],t);if(b){const base=cash,e=b[0]*(1+k.slip);let size;if(S.lev){size=cash*k.lev;cash-=size*k.fee}else size=cash*(1-k.fee)/e;p={k:w,t,e,size,base,last:b[0]};log.push({t,a:w+' aldı',p:e})}}}
+      if(p){const b=at(D[p.k],t);p.last=b[3];if(S.lev&&b[2]<=p.e*(1-k.liq)){log.push({t,a:p.k+' likidasyon, para bitti',p:p.e*(1-k.liq),r:-1});n++;p=null;cash=0;dead=true}}}
+    const v=p?val(p.last):cash;eq.push({t,v});peak=Math.max(peak,v);dd=Math.max(dd,1-v/peak)}
+  return{eq,log,v:eq.length?eq.at(-1).v:START,dd,n,win,pos:p?1:0,held:p&&p.k,dead}}
+</script>
+<script>{
+const $=i=>document.getElementById(i),tr=(x,d=0)=>x.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pc=x=>(x>0?'+':x<0?'−':'')+'%'+tr(Math.abs(x*100),1),dt=t=>new Date(t).toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const HOSTS=['https://data-api.binance.vision','https://api.binance.com'];
+let mode='live',sel=0,res=[],busy=0,loading=false,cur=MULTI;
+let start=+(/^#t(\d{13})$/.exec(location.hash)||[])[1]||0;
+try{start=start||+localStorage.getItem('kt-start')||0}catch{}
+function keep(){try{localStorage.setItem('kt-start',start)}catch{}history.replaceState(null,'','#t'+start)}
+if(!start||start>Date.now())start=Date.now();keep();
+async function get(q){let e;for(const h of HOSTS)try{const r=await fetch(h+'/api/v3/'+q);if(r.status===429||r.status===418){e=Error('Binance çok istek geldi dedi, birkaç dakika bekle');e.stop=1;break}if(!r.ok)throw Error(r.status);return await r.json()}catch(x){e=x}throw e}
+async function candles(sym,a){const m=new Map();for(;;){const r=await get(`klines?symbol=${sym}USDT&interval=1h&startTime=${a}&limit=1000`);for(const x of r)m.set(+x[0],{t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],q:+x[7]});if(r.length<1000)break;a=+r.at(-1)[0]+1}return[...m.values()]}
+// önbellek: indirilen mumlar tarayıcıda saklanır, silinirse yeniden iner
+const idb=(m,f)=>new Promise(ok=>{try{const q=indexedDB.open('kripto-test',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');q.onerror=()=>ok();q.onsuccess=()=>{try{const x=q.result.transaction('d',m),y=f(x.objectStore('d'));x.oncomplete=()=>{ok(y.result);q.result.close()};x.onerror=x.onabort=()=>ok()}catch{ok()}}}catch{ok()}});
+let D=null,miss=0;
+const SKIP=/^(USD.*|.*USD|DAI|EUR.?|GBP|AUD|TRY|BRL|XUSD|BFUSD|PAXG|XAUT|.+(UP|DOWN|BULL|BEAR))$/,KEEP=/^(JUP|SYRUP)$/;
+async function market(need,id){
+  if(!D)D=await idb('readonly',x=>x.get('D'))||{};
+  const hour=Math.floor(Date.now()/H)*H,tick=await get('ticker/24hr?type=MINI');if(id!==busy)return null;
+  const px={};for(const x of tick)if(x.symbol.endsWith('USDT')&&+x.quoteVolume>0){const k=x.symbol.slice(0,-4);if(/^[A-Z0-9]+$/.test(k)&&(KEEP.test(k)||!SKIP.test(k)))px[k]=+x.lastPrice}
+  const todo=Object.keys(px).filter(k=>!D[k]||D[k].lo>need||D[k].hi<hour),all=todo.length;let done=0,err=null;miss=0;
+  await Promise.all(Array.from({length:8},async()=>{while(todo.length&&id===busy&&!err){const k=todo.pop();
+    try{const d=D[k],fresh=!d||d.lo>need,rows=await candles(k,fresh?need:d.hi);
+      if(rows.length){const n=fresh?{t0:rows[0].t,a:[]}:d;for(const b of rows)n.a[(b.t-n.t0)/H]=[b.o,b.h,b.l,b.c,b.q];n.lo=fresh?need:d.lo;n.hi=rows.at(-1).t;D[k]=n}}
+    catch(e){if(e.stop)err=e;else miss++}
+    if(id===busy&&all>20)$('msg').textContent=`Piyasa taranıyor: ${++done} / ${all} coin`}}));
+  if(id!==busy)return null;if(err)throw err;if(miss>all*.1&&miss>5)throw Error(miss+' coin indirilemedi');
+  if(all)await idb('readwrite',x=>x.put(D,'D'));
+  for(const k in px){const b=D[k]&&at(D[k],hour);if(b){b[3]=px[k];b[1]=Math.max(b[1],px[k]);b[2]=Math.min(b[2],px[k])}}
+  return{hour,count:Object.keys(px).length}}
+async function loadAll(id){const s=Math.ceil((mode==='live'?start:Date.now()-30*24*H)/H)*H,m=await market(s-WARMALL*H,id);if(!m||id!==busy)return;
+  const scans=[];for(let t=s;t<=m.hour;t+=H)scans.push(scan(D,t));
+  cur=MULTI;res=MULTI.map(x=>runAll(D,s,m.hour,scans,x));$('msg').className='';
+  $('msg').textContent=(s>m.hour?`Canlı test hazır. İlk alımlar ${dt(s)} mumunda. `:`${dt(s)} tarihinden beri. `)+`${m.count} coin tarandı`+(scans.length?`, ${scans.at(-1).length} tanesi yeterince işlem görüyor`:'')+(miss?`, ${miss} coin alınamadı`:'')+'.';draw()}
+async function load(){loading=true;try{await load1()}finally{loading=false}}
+async function load1(){const id=++busy,sym=$('coin').value;$('live').ariaPressed=mode==='live';$('past').ariaPressed=mode!=='live';
+  $('past').textContent=sym==='ALL'?'Son 30 gün':'Son 90 gün';
+  if(sym==='ALL'){try{await loadAll(id)}catch(e){fail(id,e)}return}
+  const s=Math.ceil((mode==='live'?start:Date.now()-90*24*H)/H)*H;
+  try{const c=await candles(sym,s-WARM*H);if(id!==busy)return;
+    const from=c.findIndex(b=>b.t>=s);cur=STRATS;res=STRATS.map(x=>run(c,from<0?c.length:from,x));
+    $('msg').className='';$('msg').textContent=from<0?`Canlı test hazır. İlk kararlar ${dt(s)} mumunda. ${sym}: ${tr(c.at(-1).c,2)} USDT`:`${dt(s)} tarihinden beri. ${sym}: ${tr(c.at(-1).c,2)} USDT. Son kontrol ${new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})}`;
+    draw()}catch(e){fail(id,e)}}
+function fail(id,e){if(id===busy){$('msg').className='bad';$('msg').textContent='Fiyatlar alınamadı ('+(e.message||e)+'). Aşağıda sonuç varsa eskidir. Bağlantını kontrol et, bir dakika sonra yeniden denenecek.'}}
+function chart(){const W=$('chart').clientWidth,h=260,all=res.flatMap(r=>r.eq.map(e=>e.v)).concat(START);let lo=Math.min(...all),hi=Math.max(...all);const p=(hi-lo||200)*.08;lo-=p;hi+=p;
+  const n=Math.max(2,res[0]?.eq.length||0),X=i=>i/(n-1)*W,Y=v=>10+(hi-v)/(hi-lo)*(h-20);
+  $('chart').innerHTML=`<line x1="0" x2="${W}" y1="${Y(START)}" y2="${Y(START)}" stroke="currentColor" stroke-dasharray="4 4" opacity=".6"/><text x="0" y="${Y(START)-6}" fill="currentColor" font-size="13">10.000</text>`+
+  res.map((r,k)=>[k,`<polyline fill="none" stroke="${cur[k].col}" stroke-width="${k===sel?3.5:1.6}" points="${r.eq.map((e,i)=>X(i).toFixed(1)+','+Y(e.v).toFixed(1)).join(' ')}"/>`]).sort((a,b)=>(a[0]===sel)-(b[0]===sel)).map(x=>x[1]).join('')}
+function draw(){if(!res.length)return;chart();
+  $('list').innerHTML=res.map((r,k)=>`<button class="s" data-k="${k}" aria-pressed="${k===sel}"><i style="background:${cur[k].col}"></i><b>${cur[k].n}</b><b>${tr(r.v)} <span${r.v<START?' class="bad"':''}>${pc(r.v/START-1)}</span></b><small>${cur[k].d}</small><small>${r.dead?'Battı. ':r.held?`Şu an ${r.held} tutuyor. `:r.pos?'Şu an pozisyonda. ':'Şu an nakitte. '}${r.n} kapanan işlem${r.n?`, ${r.win} kârlı`:''}. En büyük düşüş %${tr(r.dd*100,1)}</small></button>`).join('');
+  $('logt').textContent='Son işlemler: '+cur[sel].n;
+  $('log').innerHTML=res[sel].log.slice(-15).reverse().map(l=>`<li>${dt(l.t)}: ${l.a}, ${l.p<1?l.p.toLocaleString('tr-TR',{maximumSignificantDigits:4}):tr(l.p,2)}${l.r==null?'':` (<span${l.r<0?' class="bad"':''}>${pc(l.r)}</span>)`}</li>`).join('')||'<li>Henüz işlem yok.</li>'}
+$('list').onclick=e=>{const b=e.target.closest('.s');if(b){sel=+b.dataset.k;draw();$('list').querySelector(`[data-k="${sel}"]`).focus()}};
+const go=m=>{mode=m;res=[];$('list').innerHTML=$('log').innerHTML=$('chart').innerHTML='';$('msg').textContent='Fiyatlar yükleniyor…';load()};
+$('live').onclick=()=>go('live');$('past').onclick=()=>go('past');$('coin').onchange=()=>go(mode);
+let arm=0;$('reset').onclick=()=>{if(Date.now()-arm<5000){arm=0;start=Date.now();keep();$('reset').textContent='Canlı testi sıfırla';go('live')}else{arm=Date.now();$('reset').textContent='Emin misin? Silmek için tekrar bas';setTimeout(()=>{if(arm)$('reset').textContent='Canlı testi sıfırla';arm=0},5000)}};
+const ro=new ResizeObserver(()=>res.length&&chart());ro.observe($('chart'));
+load();setInterval(()=>loading||document.hidden||load(),60000);document.addEventListener('visibilitychange',()=>document.hidden||loading||load());
+}</script></body></html>
