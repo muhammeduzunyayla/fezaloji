@@ -130,7 +130,7 @@ function vault(r,step=H){let m=1,box=0,stop=0,i=0,hi=START,dd=0,moves=0;const eq
     let v=stop||box+m*e.v;
     if(!stop&&e.t%step===0&&v<=BRAKE)v=stop=box+m*e.v*(r.p||S[i]?.t===e.t?.9975:1),i=S.length,eq.stopT=e.t;
     hi=Math.max(hi,v);dd=Math.max(dd,1-v/hi);eq.push({t:e.t,v})}
-  const v=eq.length?eq.at(-1).v:START;return{eq,v,box,play:stop?0:v-box,stop:eq.stopT||0,moves,dd}}
+  const v=eq.length?eq.at(-1).v:START;return{eq,v,box:stop?v:box,play:stop?0:v-box,stop:eq.stopT||0,moves,dd}}
 // Hedef: s'den 30 gün sonra Bitcoin'i ve rastgeleyi geçmek, zirveden %25'ten fazla düşmemek
 function goal(res,k,s){const f=q=>{const a=res[q].eq.filter(e=>e.t<=s+GOAL);return a.at(-1)||{v:START,d:0}},a=f(k);return[a.v>f('btc').v,a.v>f('rnd').v,a.d<=GOAL_DD,a.d]}
 </script>
